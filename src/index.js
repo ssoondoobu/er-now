@@ -19,6 +19,7 @@
 
 import { Stats } from "./stats.js";
 import { ADMIN_HTML } from "./admin.js";
+import { REGIONS } from "./regions.js";
 export { Stats }; // 익명 사용 통계 저장소 (Durable Object)
 
 const BASE = "https://apis.data.go.kr/B552657/ErmctInfoInqireService";
@@ -53,6 +54,9 @@ export default {
     if (url.pathname === "/admin" || url.pathname === "/admin/") return adminPage();
     if (url.pathname.startsWith("/api/admin/")) return adminApi(request, url, env);
     if (url.pathname === "/api/t") return collect(request, env, ctx, cors);
+
+    // ── 지역별 안내 페이지 (검색·AI 검색이 읽을 수 있는 글 형태) ──
+    if (url.pathname === "/er" || url.pathname.startsWith("/er/")) return regionPage(request, url, env, ctx);
 
     if (url.pathname === "/api/debug") {
       return debug(url, env, cors);
@@ -553,4 +557,215 @@ async function safeEqual(a, b) {
 }
 function hex(buf) {
   return [...new Uint8Array(buf)].map((v) => v.toString(16).padStart(2, "0")).join("");
+}
+
+
+/* ════════════════════════════════════════════════════════════════
+   지역별 안내 페이지  /er  ·  /er/<시도>/<시군구>
+   검색엔진·AI 검색은 화면이 뜬 뒤 불러오는 목록을 읽지 못하므로,
+   지역별 응급실 목록을 글로 담은 페이지를 서버에서 만들어 준다.
+   - 빈 병상 수는 넣지 않는다 (오래된 숫자가 검색에 남으면 위험) → 실시간 화면으로 안내
+   - 병원 목록(이름·등급·주소·전화)만 하루 1회 받아 24시간 캐시 → 공공데이터 호출 최소화
+   ════════════════════════════════════════════════════════════════ */
+const SITE = "https://er-now.119now.workers.dev";
+const PAGE_TTL = 86400; // 24시간
+const GWANGJU_GU = ["광산구", "남구", "동구", "북구", "서구"];
+const SIDO_SHORT = {
+  "서울특별시": "서울", "부산광역시": "부산", "대구광역시": "대구", "인천광역시": "인천", "대전광역시": "대전",
+  "울산광역시": "울산", "세종특별자치시": "세종", "경기도": "경기", "강원특별자치도": "강원", "충청북도": "충북",
+  "충청남도": "충남", "전북특별자치도": "전북", "전남광주통합특별시": "전남·광주", "경상북도": "경북",
+  "경상남도": "경남", "제주특별자치도": "제주",
+};
+const guLabel = (gu, sido) => gu === "세종" ? "세종시"
+  : (sido === "전남광주통합특별시" && GWANGJU_GU.includes(gu)) ? "광주 " + gu : gu;
+// 검색 제목에 쓰는 지역 이름: 구는 "서울 강남구", 시·군은 "수원시"
+const placeName = (s1, s2) => {
+  const g = guLabel(s2, s1);
+  return (/구$/.test(s2) && !g.startsWith("광주 ")) ? `${SIDO_SHORT[s1] || s1} ${g}` : g;
+};
+const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const regionPath = (s1, s2) => `/er/${encodeURIComponent(s1)}/${encodeURIComponent(s2)}`;
+const liveLink = (s1, s2) => `/?s1=${encodeURIComponent(s1)}&s2=${encodeURIComponent(s2)}&utm_source=seo`;
+
+async function regionPage(request, url, env, ctx) {
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method Not Allowed", { status: 405 });
+  let parts;
+  try { parts = url.pathname.split("/").filter(Boolean).slice(1).map(decodeURIComponent); }
+  catch (e) { return htmlRes(notFoundHtml(), 404); }
+
+  if (parts.length === 0) return htmlRes(regionIndexHtml(), 200, 3600);
+  const [s1, s2] = parts;
+  if (parts.length !== 2 || !REGIONS[s1] || !REGIONS[s1].includes(s2)) return htmlRes(notFoundHtml(), 404);
+
+  const cacheKey = new Request(`https://cache.er-now/page/v1/${encodeURIComponent(s1)}/${encodeURIComponent(s2)}`);
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit;
+
+  let list = null;
+  try { list = await fetchHospitalList(env, s1, s2); } catch (e) { list = null; }
+  if (list) track(env, ctx, [{ ev: "upstream", a: "list", n: 1 }]);
+
+  const res = htmlRes(regionHtml(s1, s2, list), 200, list ? 3600 : 0);
+  if (list) { // 목록을 받았을 때만 24시간 보관 (실패한 화면은 보관하지 않음)
+    const keep = new Response(res.clone().body, res);
+    keep.headers.set("Cache-Control", `public, max-age=${PAGE_TTL}`);
+    ctx.waitUntil(cache.put(cacheKey, keep));
+  }
+  return res;
+}
+
+/* 응급의료기관 목록 (이름·등급·주소·전화) — 지역당 호출 1회 */
+async function fetchHospitalList(env, s1, s2) {
+  if (!env.SERVICE_KEY) return null;
+  let serviceKey = env.SERVICE_KEY.trim();
+  if (serviceKey.includes("%")) { try { serviceKey = decodeURIComponent(serviceKey); } catch (e) {} }
+  const p = new URLSearchParams({ serviceKey, Q0: s1, Q1: s2, pageNo: "1", numOfRows: "99" });
+  const xml = await fetch(`${BASE}/getEgytListInfoInqire?${p}`).then((r) => r.text());
+  const items = parseItems(xml);
+  if (!items.length) return tag(xml, "resultCode") === "00" ? [] : null;
+  const order = { "권역응급의료센터": 0, "지역응급의료센터": 1, "지역응급의료기관": 2 };
+  return items.map((i) => ({
+    name: i.dutyname || "",
+    grade: i.dutyemclsname || "",
+    addr: i.dutyaddr || "",
+    tel: i.dutytel3 || i.dutytel1 || "",
+  })).filter((h) => h.name)
+    .sort((a, b) => (order[a.grade] ?? 9) - (order[b.grade] ?? 9) || a.name.localeCompare(b.name, "ko"));
+}
+
+function htmlRes(html, status = 200, maxAge = 0) {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": maxAge ? `public, max-age=${maxAge}` : "no-store",
+    },
+  });
+}
+
+const PAGE_CSS = `
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"IBM Plex Sans KR",system-ui,-apple-system,"Malgun Gothic",sans-serif;background:#F4F7F9;color:#101C2C;line-height:1.6;letter-spacing:-.01em;max-width:560px;margin:0 auto;padding:0 16px 110px}
+a{color:#0F62E6}
+.top{display:flex;align-items:center;gap:10px;padding:18px 0 6px}
+.top img{width:36px;height:36px;border-radius:9px}
+.top a{font-weight:700;color:#101C2C;text-decoration:none;font-size:1.05em}
+h1{font-size:1.5em;line-height:1.3;margin:14px 0 8px}
+h2{font-size:1.08em;margin:28px 0 10px}
+p{color:#3D4D61;font-size:.95em}
+.cta{display:block;margin:18px 0 6px;padding:16px;border-radius:14px;background:#E22330;color:#fff;font-weight:700;text-align:center;text-decoration:none;font-size:1.05em}
+.hint{font-size:.82em;color:#5A6B80;text-align:center}
+.h{background:#fff;border:1px solid #E3E9EF;border-radius:14px;padding:14px 16px;margin-bottom:10px}
+.h b{display:block;font-size:1.02em}
+.h .g{display:inline-block;font-size:.76em;font-weight:600;color:#0B4DB5;background:#EDF4FF;border-radius:6px;padding:1px 8px;margin:4px 0}
+.h span{display:block;font-size:.88em;color:#5A6B80}
+.h a{display:inline-block;margin-top:6px;font-weight:600;text-decoration:none}
+.links{display:flex;flex-wrap:wrap;gap:8px}
+.links a{background:#fff;border:1px solid #E3E9EF;border-radius:999px;padding:6px 12px;font-size:.88em;text-decoration:none;color:#101C2C}
+details{background:#fff;border:1px solid #E3E9EF;border-radius:12px;padding:12px 14px;margin-bottom:8px;font-size:.92em}
+summary{font-weight:600;cursor:pointer}
+details p{margin-top:6px}
+.src{font-size:.78em;color:#8A99AB;margin-top:26px}
+.sos{position:fixed;left:0;right:0;bottom:0;padding:12px 16px 16px;background:linear-gradient(transparent,#F4F7F9 35%)}
+.sos a{display:block;max-width:528px;margin:0 auto;padding:14px;border-radius:14px;background:#101C2C;color:#fff;font-weight:700;text-align:center;text-decoration:none}
+`;
+
+function pageShell({ title, desc, path, body, jsonld }) {
+  return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(desc)}">
+<link rel="canonical" href="${SITE}${path}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="지금 응급실">
+<meta property="og:locale" content="ko_KR">
+<meta property="og:url" content="${SITE}${path}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(desc)}">
+<meta property="og:image" content="${SITE}/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#101C2C">
+<link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+${jsonld ? `<script type="application/ld+json">${JSON.stringify(jsonld).replace(/</g, "\\u003c")}</script>` : ""}
+<style>${PAGE_CSS}</style>
+</head>
+<body>
+<div class="top"><img src="/icons/icon-192.png" alt="" width="36" height="36"><a href="/">지금 응급실</a></div>
+${body}
+<p class="src">데이터: 국립중앙의료원 전국 응급의료기관 정보 조회 서비스(공공데이터포털). 개인이 공공데이터로 만든 비공식 서비스이며 참고용입니다. 병원 정보는 하루 한 번 갱신되어 실제와 다를 수 있으니 방문 전 전화로 확인하세요.</p>
+<div class="sos"><a href="tel:119">📞 생명이 위급하면 즉시 119</a></div>
+</body>
+</html>`;
+}
+
+function regionHtml(s1, s2, list) {
+  const place = placeName(s1, s2);
+  const full = `${s1} ${guLabel(s2, s1)}`;
+  const n = list ? list.length : 0;
+  const title = `${place} 응급실 — 지금 갈 수 있는 곳, 실시간 빈 병상 확인 | 지금 응급실`;
+  const desc = list && n
+    ? `${full} 응급실 ${n}곳의 이름·주소·전화번호와 실시간 빈 병상 확인 방법. 소아 진료, 출산·조산(신생아 중환자실) 가능한 병원도 무료로 바로 확인하세요.`
+    : `${full} 응급실의 실시간 빈 병상을 무료로 확인하세요. 소아 진료, 출산·조산(신생아 중환자실) 가능한 병원까지 안내합니다.`;
+
+  const hospitals = !list
+    ? `<p>병원 목록을 잠시 불러오지 못했어요. 아래 실시간 화면에서 바로 확인할 수 있습니다.</p>`
+    : !n
+      ? `<p>${esc(full)}에는 등록된 응급의료기관이 없어요. 실시간 화면에서 가까운 인근 지역 응급실을 함께 찾아 드립니다.</p>`
+      : list.map((h) => `<div class="h"><b>${esc(h.name)}</b>${h.grade ? `<span class="g">${esc(h.grade)}</span>` : ""}${h.addr ? `<span>${esc(h.addr)}</span>` : ""}${h.tel ? `<a href="tel:${esc(h.tel.replace(/[^0-9+]/g, ""))}">응급실 전화 ${esc(h.tel)}</a>` : ""}</div>`).join("\n");
+
+  const siblings = REGIONS[s1].filter((g) => g !== s2)
+    .map((g) => `<a href="${regionPath(s1, g)}">${esc(guLabel(g, s1))} 응급실</a>`).join("");
+
+  const body = `
+<h1>${esc(place)} 응급실, 지금 갈 수 있는 곳</h1>
+<p>${esc(full)}의 응급실${n ? ` ${n}곳` : ""}을 정리했습니다. 응급실은 병상이 차면 환자를 받지 못할 수 있어서, 출발 전에 <strong>지금 빈 병상이 있는지</strong> 확인하는 것이 중요합니다.</p>
+<a class="cta" href="${liveLink(s1, s2)}">${esc(place)} 응급실 실시간 빈 병상 보기</a>
+<p class="hint">설치·가입 없이 무료 · 소아 / 출산·조산 / 중증 상황별로 골라 볼 수 있어요</p>
+
+<h2>${esc(full)} 응급실 목록</h2>
+${hospitals}
+
+<h2>자주 묻는 질문</h2>
+<details open><summary>${esc(place)}에서 지금 갈 수 있는 응급실은 어떻게 확인하나요?</summary><p>위의 '실시간 빈 병상 보기'를 누르면 ${esc(full)} 응급실의 현재 빈 병상 수를 바로 볼 수 있습니다. 병상이 없으면 인근 지역 응급실까지 넓혀서 찾아 드립니다.</p></details>
+<details><summary>아이가 아플 때 갈 수 있는 소아 응급실도 알 수 있나요?</summary><p>실시간 화면에서 '소아'를 선택하면 소아 진료가 가능한 응급실을 먼저 보여 줍니다. 병원이 소아 응급진료 불가를 공지한 경우에도 표시됩니다.</p></details>
+<details><summary>출산·조산이나 신생아 중환자실(NICU)도 확인되나요?</summary><p>'출산' 상황을 선택하면 분만 가능 여부와 신생아 중환자실 빈자리, 인큐베이터 보유 여부를 함께 볼 수 있습니다.</p></details>
+<details><summary>빈 병상 정보는 정확한가요?</summary><p>국립중앙의료원 공공데이터를 그대로 보여 줍니다. 각 병원이 입력한 시점 기준이라 실제와 다를 수 있으니, 출발 전에 꼭 병원에 전화로 확인하세요. 생명이 위급하면 먼저 119에 연락하세요.</p></details>
+
+<h2>${esc(SIDO_SHORT[s1] || s1)} 다른 지역 응급실</h2>
+<div class="links">${siblings}<a href="/er">전국 지역 보기</a></div>`;
+
+  const jsonld = {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebPage", name: title, url: SITE + regionPath(s1, s2), inLanguage: "ko", description: desc, isPartOf: { "@type": "WebSite", name: "지금 응급실", url: SITE + "/" } },
+      ...(list && n ? [{
+        "@type": "ItemList", name: `${full} 응급실 목록`,
+        itemListElement: list.map((h, i) => ({ "@type": "ListItem", position: i + 1, item: { "@type": "Hospital", name: h.name, address: h.addr || undefined, telephone: h.tel || undefined } })),
+      }] : []),
+    ],
+  };
+  return pageShell({ title, desc, path: regionPath(s1, s2), body, jsonld });
+}
+
+function regionIndexHtml() {
+  const title = "전국 지역별 응급실 — 실시간 빈 병상 확인 | 지금 응급실";
+  const desc = "전국 시·군·구별 응급실 목록과 실시간 빈 병상 확인. 우리 동네를 골라 지금 갈 수 있는 응급실을 무료로 확인하세요.";
+  const body = `
+<h1>전국 지역별 응급실</h1>
+<p>우리 동네를 고르면 그 지역 응급실 목록과 실시간 빈 병상 확인 화면으로 이동합니다.</p>
+<a class="cta" href="/?utm_source=seo">내 주변 응급실 실시간으로 보기</a>
+${Object.keys(REGIONS).map((s1) => `<h2>${esc(s1)}</h2><div class="links">${REGIONS[s1].map((g) => `<a href="${regionPath(s1, g)}">${esc(guLabel(g, s1))}</a>`).join("")}</div>`).join("\n")}`;
+  return pageShell({ title, desc, path: "/er", body, jsonld: null });
+}
+
+function notFoundHtml() {
+  return pageShell({
+    title: "페이지를 찾을 수 없어요 | 지금 응급실", desc: "요청한 지역을 찾을 수 없습니다.", path: "/er",
+    body: `<h1>지역을 찾을 수 없어요</h1><p>주소가 바뀌었거나 잘못 입력된 것 같아요.</p><a class="cta" href="/er">전국 지역에서 고르기</a>`, jsonld: null,
+  });
 }
