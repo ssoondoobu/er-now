@@ -1,0 +1,6 @@
+.wrangler/
+.key_done
+.admin_done
+_backup/
+node_modules/
+.dev.vars

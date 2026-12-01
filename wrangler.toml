@@ -1,0 +1,17 @@
+name = "er-now"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+# public/ 폴더가 정적 사이트로 서빙됨 (index.html = 메인 화면)
+# /api/* 는 src/index.js (Worker)가 처리
+[assets]
+directory = "./public"
+
+# 익명 사용 통계 저장소 (관리자 화면 /admin 에서 조회) — 무료 요금제에서 동작
+[[durable_objects.bindings]]
+name = "STATS"
+class_name = "Stats"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Stats"]
