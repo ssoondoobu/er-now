@@ -213,6 +213,21 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
 .panel b { font-size: 1.7rem; line-height: 1.2; }
 .note { font-size: .92rem; font-weight: 600; }
 
+/* 카카오T 공식 앱이 띄우는 화면의 자리. 실제 화면을 흉내 내지 않고 점선 틀로만 표시한다 */
+.mock { background: var(--surface); border: 2px dashed var(--muted); border-left: 8px solid var(--p); border-radius: 14px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 8px; }
+.mock-label { font-size: .78rem; font-weight: 700; color: var(--muted); }
+.mock-title { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 1.3rem; font-weight: 700; }
+.mock-route { font-size: 1.15rem; font-weight: 700; }
+.mock-fare { font-size: .95rem; font-weight: 600; color: var(--muted); }
+.mock .row { flex-wrap: nowrap; margin-top: 4px; }
+.mock .row .btn { flex: 1; min-height: 72px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pair .btn { min-height: 76px; font-size: 1.05rem; padding-inline: 8px; }
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choice { align-items: flex-start; text-align: left; min-height: 72px; border-color: var(--line); font-size: 1.05rem; }
+.choice small { font-size: .8rem; }
+.choice[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+
 /* ledger */
 .ledger-head b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 2.8rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .ledger-head span { font-size: .88rem; font-weight: 600; color: var(--muted); }
@@ -276,7 +291,17 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
         <span>콜을 넘겼습니다</span>
         <button class="chip" data-action="undo">되돌리기</button>
       </div>
-      <button class="btn btn-accent" id="btnDemo1" data-action="demo1">콜 받아보기<small>시연용 콜 1건이 들어옵니다</small></button>
+      <div class="demo">
+        <h2 class="sec">시연용 조작 · 실제 앱에는 없는 버튼입니다</h2>
+        <div class="pair">
+          <button class="btn btn-accent" id="btnDemo1" data-action="demo1">콜 받아보기<small>연동된 앱의 콜</small></button>
+          <button class="btn" id="btnDemoKakao" data-action="demo-kakao">카카오T 콜<small>받아보기</small></button>
+        </div>
+        <div class="row">
+          <button class="chip" data-action="demo2">콜 2건 동시에 받아보기</button>
+        </div>
+      </div>
+      <button class="btn" id="btnKGot" data-action="k-got">카카오 잡았어<small id="kGotSub"></small></button>
       <div class="today">
         <div class="stat"><span>오늘 운행</span><b id="todayCount"></b></div>
         <div class="stat"><span>오늘 수입</span><b id="todayTotal"></b></div>
@@ -285,10 +310,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
       <ul class="apps" id="appsList"></ul>
       <p class="quiet" id="quietLine"></p>
       <div class="demo">
-        <h2 class="sec">시연용 조작 · 실제 앱에는 없는 버튼입니다</h2>
-        <div class="row">
-          <button class="chip" data-action="demo2">콜 2건 동시에 받아보기</button>
-        </div>
+        <h2 class="sec">시연용 조작</h2>
         <div class="row between">
           <span class="note" id="autoLabel">운행을 마치면 다음 콜이 자동으로 들어오기</span>
           <button class="switch" id="autoSwitch" role="switch" aria-checked="true" aria-labelledby="autoLabel" data-action="toggle-auto"></button>
@@ -337,18 +359,34 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
       </div>
     </section>
 
-    <!-- 카카오T 앱으로 넘김 -->
-    <section class="view" data-view="handoff" hidden>
-      <p class="step-label">남은 시간 <span id="hCount">8</span>초</p>
-      <h1 class="big-title">카카오T 앱을 열었습니다</h1>
-      <p class="note">실제 앱에서는 여기서 카카오T 화면으로 넘어가고, 기사님이 그 화면의 수락 버튼을 직접 누릅니다. 올택시콜은 대신 누르지 않습니다.</p>
-      <div class="panel" data-platform="kakao">
-        <span id="hRoute"></span>
-        <b id="hFare"></b>
+    <!-- 카카오T 공식 앱이 직접 띄우는 콜카드 (올택시콜은 내용을 모른다) -->
+    <section class="view" data-view="kcard" hidden>
+      <p class="step-label">카카오T 앱이 직접 띄운 화면</p>
+      <div class="mock" data-platform="kakao">
+        <span class="mock-label">카카오T 공식 앱 자리 · 시연을 위해 대신 그린 것입니다</span>
+        <div class="mock-title"><span id="kTitle"></span><span id="kCountWrap"><span id="kCount">10</span>초</span></div>
+        <div class="mock-route" id="kRoute"></div>
+        <div class="mock-fare" id="kFare"></div>
+        <div class="row">
+          <button class="btn btn-quiet" id="btnKNo" data-action="k-no">거절</button>
+          <button class="btn" id="btnKYes" data-action="k-yes">수락</button>
+        </div>
       </div>
+      <p class="note" id="kNote"></p>
+    </section>
+
+    <!-- 카카오T 운행 중 (행선지와 요금은 카카오T 화면에만 있다) -->
+    <section class="view" data-view="ktrip" hidden>
+      <p class="step-label">카카오T 운행 중</p>
+      <h1 class="big-title">카카오T 손님 모시는 중</h1>
+      <div class="panel" data-platform="kakao">
+        <span>행선지와 요금</span>
+        <b>카카오T 화면에서 확인</b>
+        <span id="ktHold"></span>
+      </div>
+      <p class="note">운행이 끝나면 미터기 요금을 장부에 옮겨 적습니다. 미터기 연동은 가정입니다.</p>
       <div class="actions">
-        <button class="btn btn-go" id="btnHandoffYes" data-action="handoff-yes">수락했어요<small>카카오T 화면에서 직접 눌렀습니다</small></button>
-        <button class="btn btn-quiet" data-action="handoff-no">못 잡았어요</button>
+        <button class="btn btn-go" id="btnKDone" data-action="k-done">운행 끝났어<small>승객이 내리면 누르거나 말하세요</small></button>
       </div>
     </section>
 
@@ -362,6 +400,10 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
         <span id="jPickup"></span>
       </div>
       <p class="note" id="jHold"></p>
+      <div class="undo row between" id="jKakao" hidden>
+        <span>카카오T는 직접 콜 멈춤으로</span>
+        <button class="chip" data-action="open-kakao">카카오T 열기</button>
+      </div>
       <div class="actions">
         <button class="btn btn-go" id="btnBoard" data-action="board">승객 탑승<small>승객이 타면 누르세요</small></button>
       </div>
@@ -398,6 +440,12 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
 
     <!-- 설정 -->
     <section class="view" data-view="settings" hidden>
+      <h2 class="sec">카카오T 연결 방식</h2>
+      <div class="choices" role="group" aria-label="카카오T 연결 방식">
+        <button class="btn choice" id="kmode-card" data-action="kmode" data-v="card">직접 수락<small>지금 바로 가능. 카카오T 화면에서 기사님이 누릅니다</small></button>
+        <button class="btn choice" id="kmode-auto" data-action="kmode" data-v="auto">가맹 자동배차<small>카카오 가맹에 가입한 경우. 수락 버튼 없이 배차됩니다</small></button>
+        <button class="btn choice" id="kmode-partner" data-action="kmode" data-v="partner">공식 연동<small>카카오와 제휴가 돼야 가능. 올택시콜이 읽어주고 바로 수락</small></button>
+      </div>
       <h2 class="sec">알려줄 콜의 조건</h2>
       <div class="set">
         <div class="set-label" id="minFareLabel">최소 요금<small>이보다 싼 콜은 알리지 않습니다</small></div>
@@ -444,26 +492,30 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
 (() => {
   const $ = id => document.getElementById(id);
 
-  // mode: 'direct' = 제휴 연동이라 올택시콜에서 바로 수락, 'open' = 해당 앱을 띄워 기사가 직접 수락
+  // 카카오T만 연결 방식이 셋이다: card = 카카오T 화면에서 직접 수락(지금 가능), auto = 가맹 자동배차, partner = 공식 연동(제휴 필요)
   const PLATFORMS = {
-    kakao:  { name: '카카오T',  mode: 'open',   fee: 0,     weight: 55 },
+    kakao:  { name: '카카오T',  fee: 0,     weight: 55 },
     uber:   { name: '우버 택시', mode: 'direct', fee: 0.025, weight: 20 },
     local:  { name: '지역콜',   mode: 'direct', fee: 0,     weight: 15 },
     public: { name: '지자체앱', mode: 'direct', fee: 0,     weight: 10 }
   };
-  const MODE_LABEL = { direct: '올택시콜에서 바로 수락', open: '앱을 열어 직접 수락' };
+  const MODE_LABEL = {
+    direct: '올택시콜에서 바로 수락', card: '카카오T 화면에서 직접 수락',
+    auto: '가맹 자동배차 · 수락 버튼 없음', partner: '공식 연동 · 올택시콜에서 바로 수락'
+  };
   const PLACES = ['시청 정문', '시외버스터미널', '기차역 동광장', '대학병원 본관', '중앙시장 입구', '종합운동장',
     '법원 앞', '산업단지 정문', '신도시 3단지', '대학교 정문', '보건소', '문화예술회관', '고속버스터미널', '강변 아파트'];
   const OFFER_MS = 15000;
 
   const state = {
-    mode: 'idle',            // idle | offer | handoff | pickup | trip
+    mode: 'idle',            // idle | offer | pickup | trip | kcard | ktrip
     tab: 'drive',            // drive | ledger | settings
     started: false, paused: false, auto: true,
     offers: [], recId: null, recReason: '', deadline: 0,
     job: null, undo: null, skippedQuiet: 3, seq: 0,
     apps: { kakao: true, uber: true, local: true, public: true },
-    settings: { minFare: 5000, maxPickup: 2, homeMode: false, voice: true, scale: 1 },
+    kcall: null, kPending: false,
+    settings: { minFare: 5000, maxPickup: 2, homeMode: false, voice: true, scale: 1, kakaoMode: 'card' },
     trips: [
       { t: '07:42', p: 'kakao',  from: '강변 아파트',   to: '기차역 동광장',  fare: 9800 },
       { t: '08:15', p: 'kakao',  from: '기차역 동광장', to: '산업단지 정문',  fare: 14200 },
@@ -483,6 +535,11 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
   const distSpoken = km => km < 1 ? Math.round(km * 10) * 100 + '미터' : km.toFixed(1) + '킬로미터';
   const total = () => state.trips.reduce((s, t) => s + t.fare, 0);
   const enabledKeys = () => Object.keys(PLATFORMS).filter(k => state.apps[k]);
+  const modeOf = k => k === 'kakao' ? state.settings.kakaoMode : 'direct';
+  // 올택시콜이 콜을 직접 받고 멈출 수 있는 앱인가 (카카오T는 공식 연동일 때만)
+  const unified = k => modeOf(k) === 'direct' || modeOf(k) === 'partner';
+  const kakaoApart = () => state.apps.kakao && !unified('kakao');
+  const clock = () => { const d = new Date(); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const passes = c => c.fare >= state.settings.minFare && c.pickupKm <= state.settings.maxPickup &&
     (!state.settings.homeMode || c.towardHome);
   const score = c => c.fare / (c.tripMin + c.pickupMin) * (c.towardHome ? 1.15 : 1);
@@ -520,6 +577,12 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     } catch (e) { /* 음성이 막힌 환경에서는 자막만 보여 준다 */ }
   }
 
+  // 자막만 바꾸고 소리는 내지 않는다 (카카오T 화면이 떠 있을 때 등)
+  function hush(text) {
+    try { window.speechSynthesis.cancel(); } catch (e) { /* 음성이 없는 환경 */ }
+    $('caption').textContent = text;
+  }
+
   /* ---------- call simulation ---------- */
   function makeCall(pk, mustPass) {
     const s = state.settings;
@@ -537,7 +600,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     };
   }
   function pickPlatforms(n) {
-    const pool = enabledKeys(), out = [];
+    const pool = enabledKeys().filter(unified), out = [];
     while (out.length < n && pool.length) {
       let r = Math.random() * pool.reduce((sum, k) => sum + PLATFORMS[k].weight, 0);
       const i = pool.findIndex(k => (r -= PLATFORMS[k].weight) < 0);
@@ -558,11 +621,11 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
   }
 
   let tickTimer = null, autoTimer = null, undoTimer = null;
-  function arrive(n, mustPass) {
+  function arrive(n, mustPass, only) {
     if (state.mode !== 'idle') return;
     if (state.paused) { say('지금은 콜 멈춤 상태입니다. ‘콜 다시 받아’를 누르면 다시 받습니다.'); return; }
-    const keys = pickPlatforms(n);
-    if (!keys.length) { say('켜져 있는 콜 앱이 없습니다. 아래 목록에서 앱을 켜 주세요.'); render(); return; }
+    const keys = only ? [only] : pickPlatforms(n);
+    if (!keys.length) { say('연동된 콜 앱이 모두 꺼져 있습니다. 아래 목록에서 앱을 켜 주세요.'); render(); return; }
     const calls = keys.map(k => makeCall(k, mustPass));
     const good = calls.filter(passes);
     state.skippedQuiet += calls.length - good.length;
@@ -579,45 +642,56 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
       : announce(good[0]));
     startTick(); render(true);
   }
+  // 카카오T가 연동돼 있지 않을 때: 카카오T 앱이 자기 화면에 콜카드를 띄운다. 올택시콜은 이 일을 알지 못하므로 말하지 않는다.
+  function kakaoCard() {
+    if (state.mode !== 'idle') return;
+    if (!state.apps.kakao) { say('카카오T가 꺼져 있습니다. 아래 목록에서 켜 주세요.'); render(); return; }
+    state.kcall = makeCall('kakao', false);
+    state.undo = null; state.kPending = false;
+    state.mode = 'kcard'; state.tab = 'drive';
+    state.deadline = Date.now() + 10000;
+    beep();
+    hush('카카오T 화면이 떠 있는 동안에는 조용히 있겠습니다.');
+    if (state.settings.kakaoMode === 'card') startTick();
+    render(true);
+  }
   function startTick() {
     clearInterval(tickTimer);
     tickTimer = setInterval(() => {
-      if (state.mode !== 'offer' && state.mode !== 'handoff') { clearInterval(tickTimer); return; }
+      if (state.mode !== 'offer' && state.mode !== 'kcard') { clearInterval(tickTimer); return; }
       if (Date.now() >= state.deadline) {
         clearInterval(tickTimer);
+        const wasKakao = state.mode === 'kcard';
         state.offers = []; state.mode = 'idle';
-        say('콜이 다른 차로 넘어갔습니다. 다음 콜을 기다립니다.');
+        if (wasKakao) { state.kcall = null; hush('다음 콜을 기다립니다.'); }
+        else say('콜이 다른 차로 넘어갔습니다. 다음 콜을 기다립니다.');
         render(true); scheduleAuto();
       } else renderCountdown();
     }, 200);
   }
   function scheduleAuto() {
     clearTimeout(autoTimer);
-    if (!state.started || !state.auto || state.paused || state.mode !== 'idle') return;
+    if (!state.started || !state.auto || state.paused || state.kPending || state.mode !== 'idle') return;
     autoTimer = setTimeout(() => {
-      if (state.mode === 'idle' && state.tab === 'drive') arrive(Math.random() < 0.3 ? 2 : 1, false);
-      else scheduleAuto();
+      if (state.mode !== 'idle' || state.tab !== 'drive') { scheduleAuto(); return; }
+      if (kakaoApart() && Math.random() < 0.45) kakaoCard();
+      else arrive(Math.random() < 0.3 ? 2 : 1, false);
     }, 9000 + Math.random() * 7000);
   }
 
   /* ---------- actions ---------- */
   function accept() {
-    const c = state.offers[0];
-    if (state.mode !== 'offer' || !c) return;
-    if (PLATFORMS[c.p].mode === 'open') {
-      state.mode = 'handoff';
-      state.deadline = Math.max(state.deadline, Date.now() + 8000);
-      say(`${PLATFORMS[c.p].name} 앱을 열었습니다. 화면의 수락 버튼을 직접 눌러 주세요.`);
-      render(true);
-    } else confirmJob();
+    if (state.mode !== 'offer' || !state.offers[0]) return;
+    confirmJob();
   }
   function confirmJob() {
     const c = state.offers[0];
     if (!c) return;
     clearInterval(tickTimer);
     state.job = c; state.offers = []; state.mode = 'pickup';
-    const others = enabledKeys().filter(k => k !== c.p).length;
-    say(`배차됐습니다. 승객은 ${c.from}에 있습니다.` + (others ? ` 다른 앱 ${others}개는 콜 멈춤으로 바꿨습니다.` : ''));
+    const others = enabledKeys().filter(k => k !== c.p && unified(k)).length;
+    say(`배차됐습니다. 승객은 ${c.from}에 있습니다.` + (others ? ` 다른 앱 ${others}개는 콜 멈춤으로 바꿨습니다.` : '') +
+      (kakaoApart() ? ' 카카오T는 직접 콜 멈춤으로 바꿔 주세요.' : ''));
     render(true);
   }
   function skip() {
@@ -654,10 +728,31 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     say(announce(state.offers[0]));
     render(true);
   }
-  function handoffNo() {
+  function kakaoAnswer(yes) {
+    if (state.mode !== 'kcard') return;
     clearInterval(tickTimer);
-    state.offers = []; state.mode = 'idle';
-    say('괜찮습니다. 다음 콜을 기다립니다.');
+    state.mode = 'idle'; state.kPending = yes;
+    if (yes) say('카카오T 콜을 잡으셨으면 “카카오 잡았어”라고 알려 주세요. 다른 앱을 멈추겠습니다.');
+    else { state.kcall = null; hush('다음 콜을 기다립니다.'); }
+    render(true); scheduleAuto();
+  }
+  // 기사가 "카카오 잡았어"라고 알려 주면 그때부터 올택시콜이 나머지 앱을 멈춘다
+  function kakaoGot() {
+    if (state.mode !== 'idle') return;
+    clearTimeout(autoTimer);
+    state.job = state.kcall || makeCall('kakao', false);
+    state.kcall = null; state.kPending = false; state.undo = null;
+    state.mode = 'ktrip';
+    const others = enabledKeys().filter(unified).length;
+    say('알겠습니다. 카카오T 운행으로 적어 둡니다.' + (others ? ` 다른 앱 ${others}개는 콜 멈춤으로 바꿨습니다.` : '') + ' 운행이 끝나면 알려 주세요.');
+    render(true);
+  }
+  function kakaoDone() {
+    if (state.mode !== 'ktrip') return;
+    const c = state.job;
+    state.trips.push({ t: clock(), p: 'kakao', from: '카카오T 운행', to: '', fare: c.fare });
+    state.job = null; state.mode = 'idle';
+    say(`운행 완료. 미터기 요금 ${won(c.fare)}을 장부에 적었습니다. 오늘 합계 ${state.trips.length}건, ${won(total())}입니다. 다른 앱도 다시 대기로 돌렸습니다.`);
     render(true); scheduleAuto();
   }
   function board() {
@@ -689,13 +784,25 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     if (!b) return;
     wakeAudio();
     const a = b.dataset.action;
-    if (a === 'demo1' || a === 'demo2') { state.started = true; arrive(a === 'demo2' ? 2 : 1, true); }
+    if (a === 'demo1' || a === 'demo2') { state.started = true; state.kPending = false; arrive(a === 'demo2' ? 2 : 1, true); }
+    else if (a === 'demo-kakao') {
+      state.started = true; state.kPending = false;
+      if (state.apps.kakao && unified('kakao')) arrive(1, true, 'kakao'); else kakaoCard();
+    }
+    else if (a === 'k-yes') kakaoAnswer(true);
+    else if (a === 'k-no') kakaoAnswer(false);
+    else if (a === 'k-got') { state.started = true; kakaoGot(); }
+    else if (a === 'k-done') kakaoDone();
+    else if (a === 'kmode') { state.settings.kakaoMode = b.dataset.v; render(); }
+    else if (a === 'open-kakao') {
+      if (state.job) state.job.kakaoOff = true;
+      say('카카오T 앱을 열었습니다. 거기서 콜 멈춤을 눌러 주세요. 놓친 콜카드는 수락률을 낮춥니다.');
+      render();
+    }
     else if (a === 'accept') accept();
     else if (a === 'skip') skip();
     else if (a === 'swap') swap();
     else if (a === 'undo') undoSkip();
-    else if (a === 'handoff-yes') { if (state.mode === 'handoff') confirmJob(); }
-    else if (a === 'handoff-no') handoffNo();
     else if (a === 'board') board();
     else if (a === 'finish') finish();
     else if (a === 'tab') { state.tab = b.dataset.tab; render(); scheduleAuto(); }
@@ -707,7 +814,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     else if (a === 'ask-total') { state.started = true; say(`오늘 ${state.trips.length}건 운행해서 ${won(total())} 벌었습니다.`); }
     else if (a === 'pause') {
       state.started = true; state.paused = !state.paused;
-      say(state.paused ? '모든 앱의 콜을 멈췄습니다. 쉬었다 가세요.' : '다시 콜을 받습니다.');
+      say(state.paused ? '연동된 앱의 콜을 멈췄습니다.' + (kakaoApart() ? ' 카카오T는 직접 멈춰 주세요.' : ' 쉬었다 가세요.') : '다시 콜을 받습니다.');
       render(); scheduleAuto();
     }
   });
@@ -717,7 +824,8 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     if (e.target.closest('button, input, select, textarea')) return;
     if (e.key === 'Escape' && state.mode === 'offer') { skip(); return; }
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    const primary = { offer: 'btnAccept', handoff: 'btnHandoffYes', pickup: 'btnBoard', trip: 'btnFinish' }[state.mode];
+    const primary = { offer: 'btnAccept', kcard: 'btnKYes', ktrip: 'btnKDone', pickup: 'btnBoard', trip: 'btnFinish',
+      idle: state.kPending ? 'btnKGot' : null }[state.mode];
     if (primary) { e.preventDefault(); $(primary).click(); }
   });
 
@@ -726,7 +834,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     const left = Math.max(0, state.deadline - Date.now());
     const secs = Math.ceil(left / 1000);
     $('oCount').textContent = secs;
-    $('hCount').textContent = secs;
+    $('kCount').textContent = secs;
     $('oBar').style.width = Math.min(100, left / OFFER_MS * 100) + '%';
   }
   function renderIdle() {
@@ -739,12 +847,15 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     $('quietLine').textContent = `조건에 맞지 않아 알리지 않은 콜 ${state.skippedQuiet}건`;
     $('autoSwitch').setAttribute('aria-checked', String(state.auto));
     $('pauseChip').textContent = state.paused ? '“콜 다시 받아”' : '“콜 멈춰”';
+    $('btnKGot').hidden = !kakaoApart();
+    $('btnKGot').classList.toggle('btn-accent', state.kPending);
+    $('kGotSub').textContent = state.kPending ? '방금 카카오T 콜을 잡으셨으면 누르거나 말해 주세요' : '카카오T 콜을 잡았을 때 알려 주면 다른 앱을 멈춥니다';
     $('appsList').innerHTML = Object.keys(PLATFORMS).map(k => {
       const on = state.apps[k];
-      const st = !on ? ['off', '꺼짐'] : state.paused ? ['hold', '콜 멈춤'] : ['wait', '대기'];
+      const st = !on ? ['off', '꺼짐'] : state.paused ? ['hold', unified(k) ? '콜 멈춤' : '직접 멈춰야 함'] : ['wait', '대기'];
       return `<li class="app-row" data-platform="${k}" data-on="${on}">
         <div><div class="app-name"><span id="appName-${k}">${PLATFORMS[k].name}</span><span class="pill" data-s="${st[0]}">${st[1]}</span></div>
-        <div class="app-meta">${MODE_LABEL[PLATFORMS[k].mode]}</div></div>
+        <div class="app-meta">${MODE_LABEL[modeOf(k)]}</div></div>
         <button class="switch" id="appSwitch-${k}" role="switch" aria-checked="${on}" aria-labelledby="appName-${k}" data-action="toggle-app" data-key="${k}"></button>
       </li>`;
     }).join('');
@@ -755,7 +866,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     const p = PLATFORMS[c.p];
     $('offerBox').dataset.platform = c.p;
     $('oName').textContent = p.name;
-    $('oMode').textContent = MODE_LABEL[p.mode];
+    $('oMode').textContent = MODE_LABEL[modeOf(c.p)];
     $('oFare').innerHTML = c.fare.toLocaleString('ko-KR') + '<span>원</span>';
     $('oPickup').textContent = `${dist(c.pickupKm)} · ${c.pickupMin}분`;
     $('oTrip').textContent = `${dist(c.tripKm)} · ${c.tripMin}분`;
@@ -773,17 +884,32 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
       $('oOtherName').textContent = `다른 콜 · ${PLATFORMS[other.p].name}`;
       $('oOtherInfo').textContent = `${won(other.fare)} · 승객까지 ${dist(other.pickupKm)}`;
     }
-    $('acceptLabel').textContent = p.mode === 'open' ? `${p.name} 열기` : '수락';
-    $('acceptSub').textContent = p.mode === 'open' ? '그 화면에서 직접 수락' : '말로는 “잡아”';
-    $('hRoute').textContent = `${c.from} → ${c.to} · 승객까지 ${dist(c.pickupKm)}`;
-    $('hFare').textContent = won(c.fare);
+    $('acceptLabel').textContent = '수락';
+    $('acceptSub').textContent = '말로는 “잡아”';
     renderCountdown();
+  }
+  function renderKakao() {
+    const c = state.kcall, auto = state.settings.kakaoMode === 'auto';
+    if (c) {
+      $('kTitle').textContent = auto ? '자동배차 확정' : '콜카드';
+      $('kCountWrap').hidden = auto;
+      $('kRoute').textContent = `${c.from} → ${c.to}`;
+      $('kFare').textContent = `예상 ${won(c.fare)} · 승객까지 ${dist(c.pickupKm)}`;
+      $('btnKNo').hidden = auto;
+      $('btnKYes').textContent = auto ? '확인' : '수락';
+      $('kNote').textContent = auto
+        ? '가맹 자동배차는 수락 버튼 없이 배차가 확정됩니다. 확인한 뒤 올택시콜에 “카카오 잡았어”라고 알려 주면 나머지 앱을 멈춥니다.'
+        : '이 콜은 카카오T 화면에서 기사님이 직접 누릅니다. 올택시콜은 내용을 읽거나 대신 누르지 않습니다. 수락한 뒤 “카카오 잡았어”라고 알려 주면 나머지 앱을 멈춥니다.';
+    }
+    const others = enabledKeys().filter(unified).length;
+    $('ktHold').textContent = others ? `다른 앱 ${others}개는 콜 멈춤으로 바꿨습니다` : '';
   }
   function renderJob() {
     const c = state.job;
     if (!c) return;
     const name = PLATFORMS[c.p].name;
-    const others = enabledKeys().filter(k => k !== c.p).length;
+    const others = enabledKeys().filter(k => k !== c.p && unified(k)).length;
+    $('jKakao').hidden = !(kakaoApart() && c.p !== 'kakao' && !c.kakaoOff);
     $('jPanel').dataset.platform = c.p; $('tPanel').dataset.platform = c.p;
     $('jPlat').textContent = name; $('tPlat').textContent = name;
     $('jFrom').textContent = c.from;
@@ -807,7 +933,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
       <span class="lname">${PLATFORMS[r.k].name}<small>${r.n}건</small></span><span class="lamt">${won(r.amt)}</span>
       <span class="lbar"><i style="width:${r.amt / top * 100}%"></i></span></li>`).join('');
     $('lTrips').innerHTML = state.trips.slice().reverse().map(t => `<li>
-      <time>${t.t}</time><span>${t.from} → ${t.to}<span class="tp">${PLATFORMS[t.p].name}</span></span><span class="tf">${won(t.fare)}</span></li>`).join('');
+      <time>${t.t}</time><span>${t.to ? t.from + ' → ' + t.to : t.from}<span class="tp">${PLATFORMS[t.p].name}</span></span><span class="tf">${won(t.fare)}</span></li>`).join('');
   }
   function renderSettings() {
     const s = state.settings;
@@ -816,6 +942,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     $('homeSwitch').setAttribute('aria-checked', String(s.homeMode));
     $('voiceSwitch').setAttribute('aria-checked', String(s.voice));
     [['scale1', 1], ['scale2', 1.15], ['scale3', 1.3]].forEach(([id, v]) => $(id).setAttribute('aria-pressed', String(s.scale === v)));
+    ['card', 'auto', 'partner'].forEach(v => $('kmode-' + v).setAttribute('aria-pressed', String(s.kakaoMode === v)));
     document.documentElement.style.fontSize = 18 * s.scale + 'px';
   }
   function render(focusPrimary) {
@@ -827,7 +954,7 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
     [['tabDrive', 'drive'], ['tabLedger', 'ledger'], ['tabSettings', 'settings']].forEach(([id, t]) => {
       if (state.tab === t) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
     });
-    const lamp = state.mode === 'pickup' ? ['reserved', '예약'] : state.mode === 'trip' ? ['driving', '주행']
+    const lamp = state.mode === 'pickup' ? ['reserved', '예약'] : (state.mode === 'trip' || state.mode === 'ktrip') ? ['driving', '주행']
       : state.paused ? ['rest', '휴식'] : ['vacant', '빈차'];
     if ($('lamp').dataset.state !== lamp[0]) {
       $('lamp').dataset.state = lamp[0];
@@ -835,10 +962,11 @@ main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; displa
       fresh.id = 'lampText'; fresh.textContent = lamp[1];
       $('lampText').replaceWith(fresh);
     }
-    renderIdle(); renderOffer(); renderJob(); renderLedger(); renderSettings();
+    renderIdle(); renderOffer(); renderKakao(); renderJob(); renderLedger(); renderSettings();
     if (focusPrimary) {
       $('main').scrollTop = 0;
-      const id = { offer: 'btnAccept', handoff: 'btnHandoffYes', pickup: 'btnBoard', trip: 'btnFinish', idle: 'btnDemo1' }[state.mode];
+      const id = { offer: 'btnAccept', kcard: 'btnKYes', ktrip: 'btnKDone', pickup: 'btnBoard', trip: 'btnFinish',
+        idle: state.kPending ? 'btnKGot' : 'btnDemo1' }[state.mode];
       if (id && state.tab === 'drive') $(id).focus({ preventScroll: true });
     }
   }
