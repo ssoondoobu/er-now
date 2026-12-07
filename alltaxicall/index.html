@@ -1,0 +1,860 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>올택시콜 매니저</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* layout: one phone-width column. LED vacancy lamp on top, Jarvis caption under it,
+     one decision per screen, thumb-reach actions pinned to the bottom edge. */
+  --bg: #E9EDF1;
+  --surface: #FFFFFF;
+  --ink: #0E161E;
+  --muted: #55626F;
+  --line: #CFD6DD;
+  --accent: #1746C4;
+  --accent-ink: #FFFFFF;
+  --go: #0B7A36;
+  --go-ink: #FFFFFF;
+  --warn: #A64B00;
+  --lamp-plate: #160B0B;
+  --lamp-red: #FF4136;
+  --lamp-amber: #FFB31A;
+  --lamp-off: #7A6666;
+  --p-kakao: #F2C200;  --p-kakao-ink: #1A1400;
+  --p-uber: #16181B;   --p-uber-ink: #FFFFFF;
+  --p-local: #2563EB;  --p-local-ink: #FFFFFF;
+  --p-public: #0F8A7E; --p-public-ink: #FFFFFF;
+  --font-display: 'Black Han Sans', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-body: 'IBM Plex Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', sans-serif;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0B1016; --surface: #151D27; --ink: #F1F4F7; --muted: #9AA7B4; --line: #2B3744;
+    --accent: #8DB0FF; --accent-ink: #06122E; --go: #2FBF62; --go-ink: #04210F; --warn: #F5A524;
+    --p-uber: #E8EAED; --p-uber-ink: #101418;
+    --p-local: #6C9BF5; --p-local-ink: #071127;
+    --p-public: #2CC5B5; --p-public-ink: #04201C;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0B1016; --surface: #151D27; --ink: #F1F4F7; --muted: #9AA7B4; --line: #2B3744;
+  --accent: #8DB0FF; --accent-ink: #06122E; --go: #2FBF62; --go-ink: #04210F; --warn: #F5A524;
+  --p-uber: #E8EAED; --p-uber-ink: #101418;
+  --p-local: #6C9BF5; --p-local-ink: #071127;
+  --p-public: #2CC5B5; --p-public-ink: #04201C;
+  color-scheme: dark;
+}
+
+[data-platform="kakao"]  { --p: var(--p-kakao);  --p-ink: var(--p-kakao-ink); }
+[data-platform="uber"]   { --p: var(--p-uber);   --p-ink: var(--p-uber-ink); }
+[data-platform="local"]  { --p: var(--p-local);  --p-ink: var(--p-local-ink); }
+[data-platform="public"] { --p: var(--p-public); --p-ink: var(--p-public-ink); }
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+html { font-size: 18px; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); line-height: 1.45;
+  -webkit-text-size-adjust: 100%;
+}
+button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+h1, h2, p, ul, ol, dl { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+[hidden] { display: none !important; }
+
+.app {
+  height: 100%; max-width: 480px; margin: 0 auto;
+  display: flex; flex-direction: column; background: var(--bg);
+}
+@media (min-width: 520px) { .app { border-inline: 1px solid var(--line); } }
+
+/* header with the vacancy lamp */
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px 10px; }
+.brand { font-family: var(--font-display); font-size: 1.3rem; display: flex; align-items: center; gap: 8px; }
+.demo-tag {
+  font-family: var(--font-body); font-size: .7rem; font-weight: 700; color: var(--muted);
+  border: 1.5px solid var(--muted); border-radius: 4px; padding: 0 6px;
+}
+.lamp {
+  position: relative; overflow: hidden; min-width: 96px; text-align: center;
+  background: var(--lamp-plate); border: 2px solid #000; border-radius: 6px; padding: 5px 14px 6px;
+  font-family: var(--font-display); font-size: 1.55rem; line-height: 1.1;
+  color: var(--lamp-red); text-shadow: 0 0 7px color-mix(in srgb, currentColor 55%, transparent);
+}
+.lamp::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .2;
+  background: radial-gradient(circle, transparent 0 1.3px, var(--lamp-plate) 1.6px) 0 0 / 4px 4px;
+}
+.lamp[data-state="reserved"] { color: var(--lamp-amber); }
+.lamp[data-state="driving"], .lamp[data-state="rest"] { color: var(--lamp-off); text-shadow: none; }
+
+/* Jarvis caption: everything spoken is also shown */
+.jarvis {
+  margin: 0 16px; padding: 10px 14px; display: flex; gap: 10px; align-items: baseline;
+  background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--accent); border-radius: 8px;
+}
+.jarvis-name { font-size: .78rem; font-weight: 700; color: var(--accent); white-space: nowrap; }
+#caption { font-size: .95rem; font-weight: 500; }
+.app[data-screen="offer"] #caption { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+main { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px 16px; display: flex; flex-direction: column; }
+.view { flex: 1; display: flex; flex-direction: column; gap: 14px; }
+
+/* shared pieces */
+.btn {
+  width: 100%; min-height: 64px; padding: 10px 18px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  background: var(--surface); border: 2px solid var(--ink); border-radius: 14px;
+  font-size: 1.15rem; font-weight: 700; text-align: center;
+}
+.btn small { font-size: .78rem; font-weight: 500; opacity: .9; }
+.btn:active { transform: translateY(1px); }
+.btn-go {
+  min-height: 104px; background: var(--go); border-color: var(--go); color: var(--go-ink);
+  font-family: var(--font-display); font-weight: 400; font-size: 2rem; letter-spacing: .02em;
+}
+.btn-go small { font-family: var(--font-body); letter-spacing: 0; }
+.btn-accent { min-height: 76px; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-size: 1.3rem; }
+.btn-quiet { min-height: 58px; border-color: var(--line); font-weight: 600; }
+.chip {
+  min-height: 44px; padding: 8px 14px; background: transparent;
+  border: 1.5px solid var(--accent); border-radius: 999px; color: var(--accent);
+  font-size: .92rem; font-weight: 600;
+}
+.sec { font-size: .82rem; font-weight: 700; color: var(--muted); letter-spacing: .02em; }
+.quiet { font-size: .85rem; color: var(--muted); font-weight: 500; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.between { justify-content: space-between; }
+.switch {
+  flex: none; position: relative; width: 64px; height: 38px; padding: 0;
+  background: transparent; border: 2px solid var(--muted); border-radius: 999px;
+}
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 28px; height: 28px; border-radius: 50%;
+  background: var(--muted); transition: transform .15s;
+}
+.switch[aria-checked="true"] { background: var(--go); border-color: var(--go); }
+.switch[aria-checked="true"]::after { transform: translateX(26px); background: var(--go-ink); }
+.actions {
+  margin-top: auto; position: sticky; bottom: 0; padding-top: 18px;
+  display: flex; flex-direction: column; gap: 10px;
+  background: linear-gradient(transparent, var(--bg) 18px);
+}
+.actions-pair { flex-direction: row; align-items: stretch; }
+.actions-pair .btn { min-height: 96px; }
+.actions-pair .btn-quiet { flex: 1; padding-inline: 8px; }
+.actions-pair .btn-go { flex: 2.4; font-size: 1.7rem; padding-inline: 10px; }
+.say-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .8rem; font-weight: 600; color: var(--muted); }
+
+/* waiting screen */
+.wait h1 { font-family: var(--font-display); font-weight: 400; font-size: 2.2rem; line-height: 1.15; text-wrap: balance; }
+.wait p { color: var(--muted); font-weight: 600; margin-top: 4px; }
+.undo { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 8px 8px 14px; font-weight: 600; }
+.today { display: grid; grid-template-columns: 1fr 1.5fr; gap: 10px; }
+.stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px 12px; min-width: 0; }
+.stat span { font-size: .8rem; font-weight: 700; color: var(--muted); }
+.stat b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 1.9rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.apps { display: flex; flex-direction: column; gap: 8px; }
+.app-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 66px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 8px solid var(--p); border-radius: 12px;
+  padding: 8px 12px 8px 14px;
+}
+.app-row[data-on="false"] { border-left-color: var(--line); }
+.app-name { font-size: 1.1rem; font-weight: 700; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.app-meta { font-size: .8rem; font-weight: 500; color: var(--muted); }
+.pill { font-size: .74rem; font-weight: 700; border: 1.5px solid currentColor; border-radius: 999px; padding: 0 9px; white-space: nowrap; }
+.pill[data-s="wait"] { color: var(--go); }
+.pill[data-s="hold"] { color: var(--warn); }
+.pill[data-s="off"] { color: var(--muted); }
+.demo { border: 2px dashed var(--muted); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+
+/* incoming call */
+.offer { border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); }
+.offer-band { background: var(--p); color: var(--p-ink); padding: 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pname { font-family: var(--font-display); font-size: 1.7rem; line-height: 1.15; }
+.pmode { font-size: .8rem; font-weight: 700; }
+.count { font-family: var(--font-display); font-size: 1.9rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.count small { font-family: var(--font-body); font-size: .8rem; font-weight: 700; margin-left: 2px; }
+.bar { height: 8px; background: var(--line); }
+.bar i { display: block; height: 100%; width: 100%; background: var(--ink); }
+.offer-card { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.rec { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); border: 1.5px solid var(--accent); border-radius: 10px; padding: 8px 12px; font-size: .92rem; font-weight: 600; }
+.fare { font-family: var(--font-display); font-size: 3.2rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.fare span { font-size: 1.5rem; margin-left: 2px; }
+.legs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; border-block: 1px solid var(--line); padding: 8px 0; }
+.legs span { display: block; font-size: .78rem; font-weight: 700; color: var(--muted); }
+.legs b { font-size: 1.25rem; white-space: nowrap; }
+.route { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; align-items: baseline; }
+.route dt { font-size: .8rem; font-weight: 700; color: var(--muted); }
+.route dd { margin: 0; font-size: 1.3rem; font-weight: 700; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.tag { font-size: .8rem; font-weight: 700; color: var(--accent); border: 1.5px solid var(--accent); border-radius: 6px; padding: 0 8px; }
+.other {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-left: 8px solid var(--p); border-radius: 10px; padding: 8px 10px 8px 12px;
+}
+.other b { display: block; }
+.other span { font-size: .85rem; font-weight: 500; color: var(--muted); }
+
+/* hand-off, pickup, trip */
+.step-label { font-size: .85rem; font-weight: 700; color: var(--muted); }
+.big-title { font-family: var(--font-display); font-weight: 400; font-size: 2rem; line-height: 1.2; text-wrap: balance; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-left: 8px solid var(--p); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.panel span { font-size: .85rem; font-weight: 600; color: var(--muted); }
+.panel b { font-size: 1.7rem; line-height: 1.2; }
+.note { font-size: .92rem; font-weight: 600; }
+
+/* ledger */
+.ledger-head b { display: block; font-family: var(--font-display); font-weight: 400; font-size: 2.8rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.ledger-head span { font-size: .88rem; font-weight: 600; color: var(--muted); }
+.lrows { display: flex; flex-direction: column; gap: 12px; }
+.lrow { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; }
+.lrow .lname { font-weight: 700; }
+.lrow .lname small { font-weight: 500; color: var(--muted); margin-left: 6px; }
+.lrow .lamt { font-weight: 700; font-variant-numeric: tabular-nums; }
+.lbar { grid-column: 1 / -1; height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+.lbar i { display: block; height: 100%; background: var(--p); border-radius: 5px; }
+.trips { display: flex; flex-direction: column; }
+.trips li { display: grid; grid-template-columns: 3.2rem 1fr auto; gap: 10px; align-items: baseline; padding: 9px 0; border-top: 1px solid var(--line); font-size: .92rem; }
+.trips time { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+.trips .tp { display: block; font-size: .78rem; font-weight: 600; color: var(--muted); }
+.trips .tf { font-weight: 700; font-variant-numeric: tabular-nums; }
+
+/* settings */
+.set { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.set-label { font-weight: 700; }
+.set-label small { display: block; font-size: .8rem; font-weight: 500; color: var(--muted); }
+.stepper { display: flex; align-items: center; gap: 8px; }
+.stepper button { width: 56px; height: 56px; border-radius: 12px; border: 2px solid var(--ink); background: var(--surface); font-size: 1.6rem; font-weight: 700; line-height: 1; }
+.stepper output { min-width: 5.2rem; text-align: center; font-weight: 700; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.seg button { min-height: 56px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); font-weight: 700; }
+.seg button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+
+/* tabs */
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); border-top: 1px solid var(--line); }
+.tabs button { min-height: 64px; background: none; border: 0; border-top: 4px solid transparent; font-size: 1.05rem; font-weight: 700; color: var(--muted); }
+.tabs button[aria-current="page"] { color: var(--ink); border-top-color: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .view[data-view="offer"]:not([hidden]) .offer { animation: rise .28s cubic-bezier(.2, .8, .2, 1); }
+  .lamp span { animation: flick .5s steps(2, end) 1; }
+  @keyframes rise { from { transform: translateY(28px); } to { transform: none; } }
+  @keyframes flick { 0% { opacity: .35; } 50% { opacity: 1; } 75% { opacity: .5; } 100% { opacity: 1; } }
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div class="brand">올택시콜 <span class="demo-tag">시연용</span></div>
+    <div class="lamp" id="lamp" data-state="vacant" role="status" aria-label="차량 상태"><span id="lampText">빈차</span></div>
+  </header>
+
+  <div class="jarvis" aria-live="polite">
+    <span class="jarvis-name">자비스</span>
+    <p id="caption">안녕하세요, 기사님. 아래 ‘콜 받아보기’를 누르면 시연이 시작됩니다.</p>
+  </div>
+
+  <main id="main">
+    <!-- 대기 -->
+    <section class="view" data-view="idle">
+      <div class="wait">
+        <h1 id="waitTitle">콜 기다리는 중</h1>
+        <p id="condLine"></p>
+      </div>
+      <div class="undo row between" id="undoRow" hidden>
+        <span>콜을 넘겼습니다</span>
+        <button class="chip" data-action="undo">되돌리기</button>
+      </div>
+      <button class="btn btn-accent" id="btnDemo1" data-action="demo1">콜 받아보기<small>시연용 콜 1건이 들어옵니다</small></button>
+      <div class="today">
+        <div class="stat"><span>오늘 운행</span><b id="todayCount"></b></div>
+        <div class="stat"><span>오늘 수입</span><b id="todayTotal"></b></div>
+      </div>
+      <h2 class="sec">연결된 콜 앱</h2>
+      <ul class="apps" id="appsList"></ul>
+      <p class="quiet" id="quietLine"></p>
+      <div class="demo">
+        <h2 class="sec">시연용 조작 · 실제 앱에는 없는 버튼입니다</h2>
+        <div class="row">
+          <button class="chip" data-action="demo2">콜 2건 동시에 받아보기</button>
+        </div>
+        <div class="row between">
+          <span class="note" id="autoLabel">운행을 마치면 다음 콜이 자동으로 들어오기</span>
+          <button class="switch" id="autoSwitch" role="switch" aria-checked="true" aria-labelledby="autoLabel" data-action="toggle-auto"></button>
+        </div>
+        <div class="say-row">
+          <span>말로 하기 흉내</span>
+          <button class="chip" data-action="ask-total">“오늘 얼마 벌었어?”</button>
+          <button class="chip" id="pauseChip" data-action="pause">“콜 멈춰”</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 콜 수신 -->
+    <section class="view" data-view="offer" hidden>
+      <div class="offer" id="offerBox" data-platform="kakao">
+        <div class="offer-band">
+          <div><div class="pname" id="oName"></div><div class="pmode" id="oMode"></div></div>
+          <div class="count"><span id="oCount">15</span><small>초</small></div>
+        </div>
+        <div class="bar"><i id="oBar"></i></div>
+        <div class="offer-card">
+          <p class="rec" id="oRec" hidden></p>
+          <div class="fare" id="oFare"></div>
+          <div class="legs">
+            <div><span>승객까지</span><b id="oPickup"></b></div>
+            <div><span>운행</span><b id="oTrip"></b></div>
+          </div>
+          <dl class="route">
+            <dt>출발</dt><dd id="oFrom"></dd>
+            <dt>도착</dt><dd><span id="oTo"></span><span class="tag" id="oHome" hidden>집 방향</span></dd>
+          </dl>
+        </div>
+      </div>
+      <div class="other" id="oOther" hidden>
+        <div><b id="oOtherName"></b><span id="oOtherInfo"></span></div>
+        <button class="chip" data-action="swap">이 콜 보기</button>
+      </div>
+      <div class="say-row">
+        <span>말로 하기 흉내</span>
+        <button class="chip" data-action="accept">“잡아”</button>
+        <button class="chip" data-action="skip">“넘겨”</button>
+      </div>
+      <div class="actions actions-pair">
+        <button class="btn btn-quiet" data-action="skip">넘기기</button>
+        <button class="btn btn-go" id="btnAccept" data-action="accept"><span id="acceptLabel">수락</span><small id="acceptSub"></small></button>
+      </div>
+    </section>
+
+    <!-- 카카오T 앱으로 넘김 -->
+    <section class="view" data-view="handoff" hidden>
+      <p class="step-label">남은 시간 <span id="hCount">8</span>초</p>
+      <h1 class="big-title">카카오T 앱을 열었습니다</h1>
+      <p class="note">실제 앱에서는 여기서 카카오T 화면으로 넘어가고, 기사님이 그 화면의 수락 버튼을 직접 누릅니다. 올택시콜은 대신 누르지 않습니다.</p>
+      <div class="panel" data-platform="kakao">
+        <span id="hRoute"></span>
+        <b id="hFare"></b>
+      </div>
+      <div class="actions">
+        <button class="btn btn-go" id="btnHandoffYes" data-action="handoff-yes">수락했어요<small>카카오T 화면에서 직접 눌렀습니다</small></button>
+        <button class="btn btn-quiet" data-action="handoff-no">못 잡았어요</button>
+      </div>
+    </section>
+
+    <!-- 승객에게 가는 중 -->
+    <section class="view" data-view="pickup" hidden>
+      <p class="step-label">배차 완료 · <span id="jPlat"></span></p>
+      <h1 class="big-title">승객 태우러 가는 중</h1>
+      <div class="panel" id="jPanel" data-platform="kakao">
+        <span>가는 곳</span>
+        <b id="jFrom"></b>
+        <span id="jPickup"></span>
+      </div>
+      <p class="note" id="jHold"></p>
+      <div class="actions">
+        <button class="btn btn-go" id="btnBoard" data-action="board">승객 탑승<small>승객이 타면 누르세요</small></button>
+      </div>
+    </section>
+
+    <!-- 운행 중 -->
+    <section class="view" data-view="trip" hidden>
+      <p class="step-label">운행 중 · <span id="tPlat"></span></p>
+      <h1 class="big-title" id="tTo"></h1>
+      <div class="panel" id="tPanel" data-platform="kakao">
+        <span>예상 요금</span>
+        <b id="tFare"></b>
+        <span id="tSub"></span>
+      </div>
+      <p class="note">운행 중에는 새 콜을 알리지 않습니다.</p>
+      <div class="actions">
+        <button class="btn btn-go" id="btnFinish" data-action="finish">운행 완료<small>승객이 내리면 누르세요</small></button>
+      </div>
+    </section>
+
+    <!-- 장부 -->
+    <section class="view" data-view="ledger" hidden>
+      <div class="ledger-head">
+        <span>오늘 수입</span>
+        <b id="lTotal"></b>
+        <span id="lSub"></span>
+      </div>
+      <h2 class="sec">앱별 수입</h2>
+      <ul class="lrows" id="lPlatforms"></ul>
+      <p class="quiet">수수료는 시연용 예시 값으로 계산했습니다.</p>
+      <h2 class="sec">운행 기록</h2>
+      <ol class="trips" id="lTrips"></ol>
+    </section>
+
+    <!-- 설정 -->
+    <section class="view" data-view="settings" hidden>
+      <h2 class="sec">알려줄 콜의 조건</h2>
+      <div class="set">
+        <div class="set-label" id="minFareLabel">최소 요금<small>이보다 싼 콜은 알리지 않습니다</small></div>
+        <div class="stepper">
+          <button data-action="step" data-key="minFare" data-dir="-1" aria-label="최소 요금 내리기">−</button>
+          <output id="minFareOut" aria-labelledby="minFareLabel"></output>
+          <button data-action="step" data-key="minFare" data-dir="1" aria-label="최소 요금 올리기">+</button>
+        </div>
+      </div>
+      <div class="set">
+        <div class="set-label" id="maxPickupLabel">승객까지 거리<small>이보다 먼 콜은 알리지 않습니다</small></div>
+        <div class="stepper">
+          <button data-action="step" data-key="maxPickup" data-dir="-1" aria-label="승객까지 거리 줄이기">−</button>
+          <output id="maxPickupOut" aria-labelledby="maxPickupLabel"></output>
+          <button data-action="step" data-key="maxPickup" data-dir="1" aria-label="승객까지 거리 늘리기">+</button>
+        </div>
+      </div>
+      <div class="set">
+        <div class="set-label" id="homeLabel">귀가 모드<small>집 방향 콜만 알립니다</small></div>
+        <button class="switch" id="homeSwitch" role="switch" aria-checked="false" aria-labelledby="homeLabel" data-action="toggle-setting" data-key="homeMode"></button>
+      </div>
+      <h2 class="sec">소리와 글자</h2>
+      <div class="set">
+        <div class="set-label" id="voiceLabel">음성 안내<small>콜 내용을 소리로 읽어줍니다</small></div>
+        <button class="switch" id="voiceSwitch" role="switch" aria-checked="true" aria-labelledby="voiceLabel" data-action="toggle-setting" data-key="voice"></button>
+      </div>
+      <div class="seg" role="group" aria-label="글자 크기">
+        <button id="scale1" data-action="scale" data-v="1">보통</button>
+        <button id="scale2" data-action="scale" data-v="1.15">크게</button>
+        <button id="scale3" data-action="scale" data-v="1.3">아주 크게</button>
+      </div>
+      <p class="quiet">가족 도우미(준비 중): 자녀가 자기 휴대폰에서 이 설정을 대신 바꿔 드릴 수 있게 됩니다.</p>
+    </section>
+  </main>
+
+  <nav class="tabs" id="tabs" aria-label="화면 이동">
+    <button id="tabDrive" data-action="tab" data-tab="drive">운행</button>
+    <button id="tabLedger" data-action="tab" data-tab="ledger">장부</button>
+    <button id="tabSettings" data-action="tab" data-tab="settings">설정</button>
+  </nav>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+
+  // mode: 'direct' = 제휴 연동이라 올택시콜에서 바로 수락, 'open' = 해당 앱을 띄워 기사가 직접 수락
+  const PLATFORMS = {
+    kakao:  { name: '카카오T',  mode: 'open',   fee: 0,     weight: 55 },
+    uber:   { name: '우버 택시', mode: 'direct', fee: 0.025, weight: 20 },
+    local:  { name: '지역콜',   mode: 'direct', fee: 0,     weight: 15 },
+    public: { name: '지자체앱', mode: 'direct', fee: 0,     weight: 10 }
+  };
+  const MODE_LABEL = { direct: '올택시콜에서 바로 수락', open: '앱을 열어 직접 수락' };
+  const PLACES = ['시청 정문', '시외버스터미널', '기차역 동광장', '대학병원 본관', '중앙시장 입구', '종합운동장',
+    '법원 앞', '산업단지 정문', '신도시 3단지', '대학교 정문', '보건소', '문화예술회관', '고속버스터미널', '강변 아파트'];
+  const OFFER_MS = 15000;
+
+  const state = {
+    mode: 'idle',            // idle | offer | handoff | pickup | trip
+    tab: 'drive',            // drive | ledger | settings
+    started: false, paused: false, auto: true,
+    offers: [], recId: null, recReason: '', deadline: 0,
+    job: null, undo: null, skippedQuiet: 3, seq: 0,
+    apps: { kakao: true, uber: true, local: true, public: true },
+    settings: { minFare: 5000, maxPickup: 2, homeMode: false, voice: true, scale: 1 },
+    trips: [
+      { t: '07:42', p: 'kakao',  from: '강변 아파트',   to: '기차역 동광장',  fare: 9800 },
+      { t: '08:15', p: 'kakao',  from: '기차역 동광장', to: '산업단지 정문',  fare: 14200 },
+      { t: '09:03', p: 'local',  from: '보건소',        to: '중앙시장 입구',  fare: 6400 },
+      { t: '09:40', p: 'kakao',  from: '대학병원 본관', to: '신도시 3단지',   fare: 11900 },
+      { t: '10:28', p: 'uber',   from: '시청 정문',     to: '고속버스터미널', fare: 13600 },
+      { t: '11:10', p: 'kakao',  from: '법원 앞',       to: '대학교 정문',    fare: 8700 },
+      { t: '11:52', p: 'public', from: '문화예술회관',  to: '강변 아파트',    fare: 7900 }
+    ]
+  };
+
+  /* ---------- helpers ---------- */
+  const won = n => n.toLocaleString('ko-KR') + '원';
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const dist = km => km < 1 ? Math.round(km * 10) * 100 + 'm' : km.toFixed(1) + 'km';
+  const distSpoken = km => km < 1 ? Math.round(km * 10) * 100 + '미터' : km.toFixed(1) + '킬로미터';
+  const total = () => state.trips.reduce((s, t) => s + t.fare, 0);
+  const enabledKeys = () => Object.keys(PLATFORMS).filter(k => state.apps[k]);
+  const passes = c => c.fare >= state.settings.minFare && c.pickupKm <= state.settings.maxPickup &&
+    (!state.settings.homeMode || c.towardHome);
+  const score = c => c.fare / (c.tripMin + c.pickupMin) * (c.towardHome ? 1.15 : 1);
+
+  /* ---------- sound and speech ---------- */
+  let audioCtx = null;
+  function wakeAudio() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+    } catch (e) { audioCtx = null; }
+  }
+  function beep() {
+    if (!audioCtx) return;
+    try {
+      const t = audioCtx.currentTime;
+      [880, 1175].forEach((f, i) => {
+        const o = audioCtx.createOscillator(), g = audioCtx.createGain(), s = t + i * 0.18;
+        o.frequency.value = f; o.connect(g); g.connect(audioCtx.destination);
+        g.gain.setValueAtTime(0.0001, s);
+        g.gain.exponentialRampToValueAtTime(0.25, s + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, s + 0.16);
+        o.start(s); o.stop(s + 0.17);
+      });
+    } catch (e) { /* 소리가 막힌 환경에서는 자막만 보여 준다 */ }
+  }
+  function say(text) {
+    $('caption').textContent = text;
+    if (!state.settings.voice || !state.started) return;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ko-KR'; u.rate = 1;
+      window.speechSynthesis.speak(u);
+    } catch (e) { /* 음성이 막힌 환경에서는 자막만 보여 준다 */ }
+  }
+
+  /* ---------- call simulation ---------- */
+  function makeCall(pk, mustPass) {
+    const s = state.settings;
+    const from = pick(PLACES);
+    let to = pick(PLACES);
+    while (to === from) to = pick(PLACES);
+    const pickupKm = Math.round(rand(0.2, mustPass ? Math.min(3.2, s.maxPickup) : 3.2) * 10) / 10;
+    const tripKm = Math.round(rand(1.5, 14) * 10) / 10;
+    let fare = Math.round((4800 + Math.max(0, tripKm - 1.6) * 1250) / 100) * 100;
+    if (mustPass) fare = Math.max(fare, Math.ceil(s.minFare / 100) * 100);
+    return {
+      id: ++state.seq, p: pk, from, to, pickupKm, tripKm, fare,
+      tripMin: Math.round(tripKm * 2.4 + 3), pickupMin: Math.max(1, Math.round(pickupKm * 2.5)),
+      towardHome: mustPass && s.homeMode ? true : Math.random() < 0.3
+    };
+  }
+  function pickPlatforms(n) {
+    const pool = enabledKeys(), out = [];
+    while (out.length < n && pool.length) {
+      let r = Math.random() * pool.reduce((sum, k) => sum + PLATFORMS[k].weight, 0);
+      const i = pool.findIndex(k => (r -= PLATFORMS[k].weight) < 0);
+      out.push(pool.splice(i < 0 ? 0 : i, 1)[0]);
+    }
+    return out;
+  }
+  function announce(c) {
+    return `${PLATFORMS[c.p].name} 콜. 승객까지 ${distSpoken(c.pickupKm)}. ${c.from}에서 ${c.to}까지. 예상 요금 ${won(c.fare)}.` +
+      (c.towardHome ? ' 집 방향입니다.' : '');
+  }
+  function compare(a, b) {
+    const diff = a.fare - b.fare;
+    if (diff >= 500 && a.pickupKm <= b.pickupKm) return `요금이 ${won(diff)} 더 높고 승객도 더 가깝습니다`;
+    if (diff >= 500) return `요금이 ${won(diff)} 더 높습니다`;
+    if (a.pickupKm < b.pickupKm) return '승객이 더 가까워 빈 차로 가는 시간이 짧습니다';
+    return '걸리는 시간에 비해 수입이 더 좋습니다';
+  }
+
+  let tickTimer = null, autoTimer = null, undoTimer = null;
+  function arrive(n, mustPass) {
+    if (state.mode !== 'idle') return;
+    if (state.paused) { say('지금은 콜 멈춤 상태입니다. ‘콜 다시 받아’를 누르면 다시 받습니다.'); return; }
+    const keys = pickPlatforms(n);
+    if (!keys.length) { say('켜져 있는 콜 앱이 없습니다. 아래 목록에서 앱을 켜 주세요.'); render(); return; }
+    const calls = keys.map(k => makeCall(k, mustPass));
+    const good = calls.filter(passes);
+    state.skippedQuiet += calls.length - good.length;
+    if (!good.length) { render(); scheduleAuto(); return; }
+    good.sort((a, b) => score(b) - score(a));
+    state.offers = good; state.undo = null;
+    state.recId = good.length > 1 ? good[0].id : null;
+    state.recReason = good.length > 1 ? compare(good[0], good[1]) : '';
+    state.deadline = Date.now() + OFFER_MS;
+    state.mode = 'offer'; state.tab = 'drive';
+    beep();
+    say(good.length > 1
+      ? `콜이 두 건 들어왔습니다. ${PLATFORMS[good[0].p].name} 콜을 추천합니다. ${state.recReason}. ${announce(good[0])}`
+      : announce(good[0]));
+    startTick(); render(true);
+  }
+  function startTick() {
+    clearInterval(tickTimer);
+    tickTimer = setInterval(() => {
+      if (state.mode !== 'offer' && state.mode !== 'handoff') { clearInterval(tickTimer); return; }
+      if (Date.now() >= state.deadline) {
+        clearInterval(tickTimer);
+        state.offers = []; state.mode = 'idle';
+        say('콜이 다른 차로 넘어갔습니다. 다음 콜을 기다립니다.');
+        render(true); scheduleAuto();
+      } else renderCountdown();
+    }, 200);
+  }
+  function scheduleAuto() {
+    clearTimeout(autoTimer);
+    if (!state.started || !state.auto || state.paused || state.mode !== 'idle') return;
+    autoTimer = setTimeout(() => {
+      if (state.mode === 'idle' && state.tab === 'drive') arrive(Math.random() < 0.3 ? 2 : 1, false);
+      else scheduleAuto();
+    }, 9000 + Math.random() * 7000);
+  }
+
+  /* ---------- actions ---------- */
+  function accept() {
+    const c = state.offers[0];
+    if (state.mode !== 'offer' || !c) return;
+    if (PLATFORMS[c.p].mode === 'open') {
+      state.mode = 'handoff';
+      state.deadline = Math.max(state.deadline, Date.now() + 8000);
+      say(`${PLATFORMS[c.p].name} 앱을 열었습니다. 화면의 수락 버튼을 직접 눌러 주세요.`);
+      render(true);
+    } else confirmJob();
+  }
+  function confirmJob() {
+    const c = state.offers[0];
+    if (!c) return;
+    clearInterval(tickTimer);
+    state.job = c; state.offers = []; state.mode = 'pickup';
+    const others = enabledKeys().filter(k => k !== c.p).length;
+    say(`배차됐습니다. 승객은 ${c.from}에 있습니다.` + (others ? ` 다른 앱 ${others}개는 콜 멈춤으로 바꿨습니다.` : ''));
+    render(true);
+  }
+  function skip() {
+    if (state.mode !== 'offer') return;
+    const gone = state.offers.shift();
+    if (state.offers.length) {
+      say('넘겼습니다. ' + announce(state.offers[0]));
+      render(true);
+      return;
+    }
+    clearInterval(tickTimer);
+    state.mode = 'idle';
+    state.undo = { call: gone, deadline: state.deadline };
+    say('콜을 넘겼습니다. 3초 안에 되돌릴 수 있습니다.');
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => { state.undo = null; render(); }, 3000);
+    render(true); scheduleAuto();
+  }
+  function undoSkip() {
+    const u = state.undo;
+    state.undo = null; clearTimeout(undoTimer);
+    if (!u || state.mode !== 'idle' || Date.now() > u.deadline - 1500) {
+      say('그 콜은 이미 다른 차로 넘어갔습니다.');
+      render(); return;
+    }
+    clearTimeout(autoTimer);
+    state.offers = [u.call]; state.recId = null; state.deadline = u.deadline; state.mode = 'offer';
+    say('되돌렸습니다. ' + announce(u.call));
+    startTick(); render(true);
+  }
+  function swap() {
+    if (state.mode !== 'offer' || state.offers.length < 2) return;
+    state.offers.reverse();
+    say(announce(state.offers[0]));
+    render(true);
+  }
+  function handoffNo() {
+    clearInterval(tickTimer);
+    state.offers = []; state.mode = 'idle';
+    say('괜찮습니다. 다음 콜을 기다립니다.');
+    render(true); scheduleAuto();
+  }
+  function board() {
+    if (state.mode !== 'pickup') return;
+    state.mode = 'trip';
+    say(`${state.job.to}까지 운행을 시작합니다.`);
+    render(true);
+  }
+  function finish() {
+    if (state.mode !== 'trip') return;
+    const c = state.job, now = new Date();
+    state.trips.push({
+      t: String(now.getHours()).padStart(2, '0') + ':' + String(now.getMinutes()).padStart(2, '0'),
+      p: c.p, from: c.from, to: c.to, fare: c.fare
+    });
+    state.job = null; state.mode = 'idle';
+    say(`운행 완료. ${won(c.fare)} 벌었습니다. 오늘 합계 ${state.trips.length}건, ${won(total())}입니다. 다른 앱도 다시 대기로 돌렸습니다.`);
+    render(true); scheduleAuto();
+  }
+  function step(key, dir) {
+    const s = state.settings;
+    if (key === 'minFare') s.minFare = Math.min(15000, Math.max(0, s.minFare + dir * 1000));
+    if (key === 'maxPickup') s.maxPickup = Math.min(5, Math.max(0.5, Math.round((s.maxPickup + dir * 0.5) * 10) / 10));
+    render();
+  }
+
+  $('app').addEventListener('click', e => {
+    const b = e.target.closest('[data-action]');
+    if (!b) return;
+    wakeAudio();
+    const a = b.dataset.action;
+    if (a === 'demo1' || a === 'demo2') { state.started = true; arrive(a === 'demo2' ? 2 : 1, true); }
+    else if (a === 'accept') accept();
+    else if (a === 'skip') skip();
+    else if (a === 'swap') swap();
+    else if (a === 'undo') undoSkip();
+    else if (a === 'handoff-yes') { if (state.mode === 'handoff') confirmJob(); }
+    else if (a === 'handoff-no') handoffNo();
+    else if (a === 'board') board();
+    else if (a === 'finish') finish();
+    else if (a === 'tab') { state.tab = b.dataset.tab; render(); scheduleAuto(); }
+    else if (a === 'toggle-auto') { state.auto = !state.auto; render(); scheduleAuto(); }
+    else if (a === 'toggle-app') { state.apps[b.dataset.key] = !state.apps[b.dataset.key]; render(); }
+    else if (a === 'toggle-setting') { state.settings[b.dataset.key] = !state.settings[b.dataset.key]; render(); }
+    else if (a === 'step') step(b.dataset.key, Number(b.dataset.dir));
+    else if (a === 'scale') { state.settings.scale = Number(b.dataset.v); render(); }
+    else if (a === 'ask-total') { state.started = true; say(`오늘 ${state.trips.length}건 운행해서 ${won(total())} 벌었습니다.`); }
+    else if (a === 'pause') {
+      state.started = true; state.paused = !state.paused;
+      say(state.paused ? '모든 앱의 콜을 멈췄습니다. 쉬었다 가세요.' : '다시 콜을 받습니다.');
+      render(); scheduleAuto();
+    }
+  });
+
+  // 핸들 블루투스 버튼은 키보드 입력으로 들어온다: Enter·Space = 지금 화면의 큰 버튼, Esc = 넘기기
+  document.addEventListener('keydown', e => {
+    if (e.target.closest('button, input, select, textarea')) return;
+    if (e.key === 'Escape' && state.mode === 'offer') { skip(); return; }
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const primary = { offer: 'btnAccept', handoff: 'btnHandoffYes', pickup: 'btnBoard', trip: 'btnFinish' }[state.mode];
+    if (primary) { e.preventDefault(); $(primary).click(); }
+  });
+
+  /* ---------- render ---------- */
+  function renderCountdown() {
+    const left = Math.max(0, state.deadline - Date.now());
+    const secs = Math.ceil(left / 1000);
+    $('oCount').textContent = secs;
+    $('hCount').textContent = secs;
+    $('oBar').style.width = Math.min(100, left / OFFER_MS * 100) + '%';
+  }
+  function renderIdle() {
+    const s = state.settings;
+    $('waitTitle').textContent = state.paused ? '콜 멈춤' : '콜 기다리는 중';
+    $('condLine').textContent = `${won(s.minFare)} 이상 · 승객까지 ${dist(s.maxPickup)} 이내` + (s.homeMode ? ' · 집 방향만' : '');
+    $('undoRow').hidden = !state.undo;
+    $('todayCount').textContent = state.trips.length + '건';
+    $('todayTotal').textContent = won(total());
+    $('quietLine').textContent = `조건에 맞지 않아 알리지 않은 콜 ${state.skippedQuiet}건`;
+    $('autoSwitch').setAttribute('aria-checked', String(state.auto));
+    $('pauseChip').textContent = state.paused ? '“콜 다시 받아”' : '“콜 멈춰”';
+    $('appsList').innerHTML = Object.keys(PLATFORMS).map(k => {
+      const on = state.apps[k];
+      const st = !on ? ['off', '꺼짐'] : state.paused ? ['hold', '콜 멈춤'] : ['wait', '대기'];
+      return `<li class="app-row" data-platform="${k}" data-on="${on}">
+        <div><div class="app-name"><span id="appName-${k}">${PLATFORMS[k].name}</span><span class="pill" data-s="${st[0]}">${st[1]}</span></div>
+        <div class="app-meta">${MODE_LABEL[PLATFORMS[k].mode]}</div></div>
+        <button class="switch" id="appSwitch-${k}" role="switch" aria-checked="${on}" aria-labelledby="appName-${k}" data-action="toggle-app" data-key="${k}"></button>
+      </li>`;
+    }).join('');
+  }
+  function renderOffer() {
+    const c = state.offers[0];
+    if (!c) return;
+    const p = PLATFORMS[c.p];
+    $('offerBox').dataset.platform = c.p;
+    $('oName').textContent = p.name;
+    $('oMode').textContent = MODE_LABEL[p.mode];
+    $('oFare').innerHTML = c.fare.toLocaleString('ko-KR') + '<span>원</span>';
+    $('oPickup').textContent = `${dist(c.pickupKm)} · ${c.pickupMin}분`;
+    $('oTrip').textContent = `${dist(c.tripKm)} · ${c.tripMin}분`;
+    $('oFrom').textContent = c.from;
+    $('oTo').textContent = c.to;
+    $('oHome').hidden = !c.towardHome;
+    const other = state.offers[1];
+    $('oRec').hidden = !other;
+    $('oOther').hidden = !other;
+    if (other) {
+      $('oRec').textContent = c.id === state.recId
+        ? `자비스 추천 · ${state.recReason}`
+        : `자비스 추천은 아래 ${PLATFORMS[other.p].name} 콜입니다`;
+      $('oOther').dataset.platform = other.p;
+      $('oOtherName').textContent = `다른 콜 · ${PLATFORMS[other.p].name}`;
+      $('oOtherInfo').textContent = `${won(other.fare)} · 승객까지 ${dist(other.pickupKm)}`;
+    }
+    $('acceptLabel').textContent = p.mode === 'open' ? `${p.name} 열기` : '수락';
+    $('acceptSub').textContent = p.mode === 'open' ? '그 화면에서 직접 수락' : '말로는 “잡아”';
+    $('hRoute').textContent = `${c.from} → ${c.to} · 승객까지 ${dist(c.pickupKm)}`;
+    $('hFare').textContent = won(c.fare);
+    renderCountdown();
+  }
+  function renderJob() {
+    const c = state.job;
+    if (!c) return;
+    const name = PLATFORMS[c.p].name;
+    const others = enabledKeys().filter(k => k !== c.p).length;
+    $('jPanel').dataset.platform = c.p; $('tPanel').dataset.platform = c.p;
+    $('jPlat').textContent = name; $('tPlat').textContent = name;
+    $('jFrom').textContent = c.from;
+    $('jPickup').textContent = `${dist(c.pickupKm)} · 약 ${c.pickupMin}분`;
+    $('jHold').textContent = others ? `다른 앱 ${others}개는 콜 멈춤으로 바꿨습니다. 운행을 마치면 다시 켭니다.` : '';
+    $('tTo').textContent = `${c.to}까지`;
+    $('tFare').textContent = won(c.fare);
+    $('tSub').textContent = `${dist(c.tripKm)} · 약 ${c.tripMin}분`;
+  }
+  function renderLedger() {
+    const sum = total();
+    const by = Object.keys(PLATFORMS).map(k => {
+      const list = state.trips.filter(t => t.p === k);
+      return { k, n: list.length, amt: list.reduce((s, t) => s + t.fare, 0) };
+    });
+    const fee = by.reduce((s, r) => s + Math.round(r.amt * PLATFORMS[r.k].fee / 10) * 10, 0);
+    const top = Math.max(1, ...by.map(r => r.amt));
+    $('lTotal').textContent = won(sum);
+    $('lSub').textContent = `${state.trips.length}건 · 수수료 ${won(fee)} · 수수료 뺀 금액 ${won(sum - fee)}`;
+    $('lPlatforms').innerHTML = by.map(r => `<li class="lrow" data-platform="${r.k}">
+      <span class="lname">${PLATFORMS[r.k].name}<small>${r.n}건</small></span><span class="lamt">${won(r.amt)}</span>
+      <span class="lbar"><i style="width:${r.amt / top * 100}%"></i></span></li>`).join('');
+    $('lTrips').innerHTML = state.trips.slice().reverse().map(t => `<li>
+      <time>${t.t}</time><span>${t.from} → ${t.to}<span class="tp">${PLATFORMS[t.p].name}</span></span><span class="tf">${won(t.fare)}</span></li>`).join('');
+  }
+  function renderSettings() {
+    const s = state.settings;
+    $('minFareOut').textContent = won(s.minFare);
+    $('maxPickupOut').textContent = dist(s.maxPickup);
+    $('homeSwitch').setAttribute('aria-checked', String(s.homeMode));
+    $('voiceSwitch').setAttribute('aria-checked', String(s.voice));
+    [['scale1', 1], ['scale2', 1.15], ['scale3', 1.3]].forEach(([id, v]) => $(id).setAttribute('aria-pressed', String(s.scale === v)));
+    document.documentElement.style.fontSize = 18 * s.scale + 'px';
+  }
+  function render(focusPrimary) {
+    const busy = state.mode !== 'idle';
+    const screen = busy ? state.mode : state.tab === 'drive' ? 'idle' : state.tab;
+    $('app').dataset.screen = screen;
+    document.querySelectorAll('.view').forEach(v => { v.hidden = v.dataset.view !== screen; });
+    $('tabs').hidden = busy;
+    [['tabDrive', 'drive'], ['tabLedger', 'ledger'], ['tabSettings', 'settings']].forEach(([id, t]) => {
+      if (state.tab === t) $(id).setAttribute('aria-current', 'page'); else $(id).removeAttribute('aria-current');
+    });
+    const lamp = state.mode === 'pickup' ? ['reserved', '예약'] : state.mode === 'trip' ? ['driving', '주행']
+      : state.paused ? ['rest', '휴식'] : ['vacant', '빈차'];
+    if ($('lamp').dataset.state !== lamp[0]) {
+      $('lamp').dataset.state = lamp[0];
+      const fresh = document.createElement('span');
+      fresh.id = 'lampText'; fresh.textContent = lamp[1];
+      $('lampText').replaceWith(fresh);
+    }
+    renderIdle(); renderOffer(); renderJob(); renderLedger(); renderSettings();
+    if (focusPrimary) {
+      $('main').scrollTop = 0;
+      const id = { offer: 'btnAccept', handoff: 'btnHandoffYes', pickup: 'btnBoard', trip: 'btnFinish', idle: 'btnDemo1' }[state.mode];
+      if (id && state.tab === 'drive') $(id).focus({ preventScroll: true });
+    }
+  }
+
+  /* ---------- boot (keeps the ledger and settings across a republish) ---------- */
+  function start(saved) {
+    if (saved && Array.isArray(saved.trips)) state.trips = saved.trips;
+    if (saved && saved.settings) Object.assign(state.settings, saved.settings);
+    if (saved && saved.apps) Object.assign(state.apps, saved.apps);
+    if (saved && typeof saved.skippedQuiet === 'number') state.skippedQuiet = saved.skippedQuiet;
+    render();
+  }
+  const hot = window.claude && window.claude.hot;
+  if (hot && hot.snapshot) hot.snapshot(() => ({ trips: state.trips, settings: state.settings, apps: state.apps, skippedQuiet: state.skippedQuiet }));
+  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
+})();
+</script>
+</body>
+</html>
