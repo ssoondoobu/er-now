@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#E9ECF1</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="ink">#10141C</color>
+    <color name="muted">#4F5868</color>
+    <color name="line">#C9CFDA</color>
+    <color name="accent">#1546C8</color>
+    <color name="on_accent">#FFFFFF</color>
+    <color name="go">#0E7A34</color>
+    <color name="on_go">#FFFFFF</color>
+    <color name="kakao">#F4C200</color>
+    <color name="on_kakao">#14110A</color>
+    <color name="lamp_bg">#160807</color>
+    <color name="lamp_vacant">#FF4B33</color>
+    <color name="lamp_driving">#5FD08A</color>
+    <color name="lamp_off">#8A7C78</color>
+    <color name="icon_bg">#1546C8</color>
+    <bool name="light_bars">true</bool>
+</resources>
