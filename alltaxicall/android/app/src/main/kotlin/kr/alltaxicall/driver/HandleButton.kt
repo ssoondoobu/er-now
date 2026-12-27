@@ -23,7 +23,11 @@ import kr.alltaxicall.core.Event
 class HandleButton(context: Context, private val desk: Desk) {
     private val main = Handler(Looper.getMainLooper())
     private val session = MediaSession(context, "alltaxicall")
-    private val single = Runnable { desk.buttonPressed { desk.send(Event.Press) } }
+    private var waitingSecond = false
+    private val single = Runnable {
+        waitingSecond = false
+        desk.buttonPressed { desk.send(Event.Press) }
+    }
 
     init {
         session.setCallback(object : MediaSession.Callback() {
@@ -58,10 +62,12 @@ class HandleButton(context: Context, private val desk: Desk) {
     }
 
     private fun mainKey() {
-        if (main.hasCallbacks(single)) {
+        if (waitingSecond) {
+            waitingSecond = false
             main.removeCallbacks(single)
             desk.buttonPressed { desk.talk() }
         } else {
+            waitingSecond = true
             main.postDelayed(single, DOUBLE_PRESS_MS)
         }
     }

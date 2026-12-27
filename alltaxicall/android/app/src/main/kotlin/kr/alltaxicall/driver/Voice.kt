@@ -80,7 +80,8 @@ class Voice(
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(id: String) = Unit
             override fun onDone(id: String) = done(id)
-            @Deprecated("Deprecated in Java") override fun onError(id: String) = done(id)
+            @Deprecated("Deprecated in Java")
+            override fun onError(id: String) = done(id)
             override fun onError(id: String, code: Int) = done(id)
             private fun done(id: String) { main.post { finished(id.toInt()) } }
         })

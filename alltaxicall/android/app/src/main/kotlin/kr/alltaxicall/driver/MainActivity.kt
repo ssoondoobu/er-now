@@ -191,8 +191,13 @@ class MainActivity : Activity() {
     private fun drive(): LinearLayout = ui.column(14) {
         val now = System.currentTimeMillis()
         val phase = desk.state.phase
-        addView(ui.text(DriverService.title(phase), 30f, true))
-        addView(ui.card { addView(ui.text(if (desk.listening) "듣고 있습니다. 말씀하세요." else desk.caption, 20f)) })
+        if (phase is Phase.AskingFare) {
+            // 숫자판과 저장 버튼이 한 화면에 다 들어와야 하므로 안내 글은 제목 하나로 줄인다
+            addView(ui.text(if (desk.listening) "듣고 있습니다" else DriverService.title(phase), 30f, true))
+        } else {
+            addView(ui.text(DriverService.title(phase), 30f, true))
+            addView(ui.card { addView(ui.text(if (desk.listening) "듣고 있습니다. 말씀하세요." else desk.caption, 20f)) })
+        }
         when (phase) {
             Phase.OffDuty -> {
                 addView(ui.button("영업 시작", "누르면 핸들 버튼과 알림이 켜집니다", Ui.Tone.ACCENT, 34f, 170) { startDuty() })
@@ -217,7 +222,7 @@ class MainActivity : Activity() {
                 addView(ui.button("영업 끝") { desk.send(Event.EndDuty) })
             }
             is Phase.Driving -> {
-                addView(ui.button("운행 끝났어", "${(now - phase.since) / 60_000}분째 운행 중", Ui.Tone.GO, 36f, 170) { desk.send(Event.Finish()) })
+                addView(ui.button("운행 끝났어", drivingFor(now - phase.since), Ui.Tone.GO, 36f, 170) { desk.send(Event.Finish()) })
                 if (phase.toPause.isNotEmpty()) addView(openApps("콜 멈춤으로 바꿀 앱", phase.toPause))
                 addView(ui.row {
                     addView(ui.button("잘못 눌렀어") { desk.send(Event.Undo) }.apply { layoutParams = ui.share() })
@@ -233,6 +238,9 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun drivingFor(ms: Long): String =
+        if (ms < 60_000) "방금 시작했습니다" else "${ms / 60_000}분째 운행 중"
 
     private fun today(now: Long): View {
         val t = desk.state.today(now, desk.zone)
@@ -279,7 +287,7 @@ class MainActivity : Activity() {
             addView(ui.row {
                 keys.forEach { k ->
                     val label = if (k == '+') "00" else k.toString()
-                    addView(ui.button(label, sp = 30f, height = 68) { type(label) }.apply {
+                    addView(ui.button(label, sp = 30f, height = 60) { type(label) }.apply {
                         layoutParams = ui.share()
                         if (k == '⌫') contentDescription = "지우기"
                     })

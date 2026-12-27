@@ -16,5 +16,4 @@
     <color name="lamp_driving">#5FD08A</color>
     <color name="lamp_off">#8A7C78</color>
     <color name="icon_bg">#1546C8</color>
-    <bool name="light_bars">true</bool>
 </resources>
